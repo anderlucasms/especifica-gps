@@ -85,6 +85,7 @@
         }
         .btn:active { transform: scale(0.98); }
 
+        .btn-manual { background-color: #d97706; color: #fff; }
         .btn-list { background-color: #0284c7; color: #fff; }
         .btn-finish { background-color: #16a34a; color: #fff; }
 
@@ -117,11 +118,38 @@
         .modal-body label { font-size: 1.05rem; font-weight: 700; color: #334155; }
         .modal-body input { width: 100%; padding: 13px; border: 2px solid #cbd5e1; border-radius: 10px; font-size: 1.1rem; font-weight: 600; margin-top: 4px; }
         
-        .item-info-card { background-color: #f8fafc; border: 2px solid #1f385c; border-radius: 12px; padding: 12px; font-size: 1.1rem; line-height: 1.5; }
+        .item-info-card { background-color: #f8fafc; border: 2px solid #1f385c; border-radius: 12px; padding: 12px; font-size: 1.05rem; line-height: 1.5; }
 
         .btn-confirm { background-color: #16a34a; color: #fff; }
         .btn-cancel { background-color: #dc2626; color: #fff; }
         .btn-save { background-color: #1f385c; color: #fff; }
+
+        /* Controles de quantidade no modal manual */
+        .qtd-control-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-top: 6px;
+        }
+        .btn-step {
+            width: 54px;
+            height: 50px;
+            border-radius: 10px;
+            border: none;
+            background-color: #1f385c;
+            color: #fff;
+            font-size: 1.5rem;
+            font-weight: 800;
+            cursor: pointer;
+            flex-shrink: 0;
+        }
+        .btn-step:active { transform: scale(0.95); }
+        .qtd-control-row input {
+            margin-top: 0;
+            text-align: center;
+            font-size: 1.3rem;
+            font-weight: 800;
+        }
 
         /* Lista Completa */
         .full-list-container {
@@ -139,7 +167,9 @@
             justify-content: space-between;
             align-items: center;
             font-weight: 700;
+            cursor: pointer;
         }
+        .list-card:active { transform: scale(0.98); }
         .list-card-bipado {
             background-color: #dcfce7;
             border: 2px solid #16a34a;
@@ -149,6 +179,12 @@
             background-color: #fee2e2;
             border: 2px solid #ef4444;
             color: #7f1d1d;
+        }
+        .helper-hint {
+            font-size: 0.85rem;
+            color: #475569;
+            text-align: center;
+            font-weight: 600;
         }
     </style>
 </head>
@@ -170,6 +206,7 @@
             <div id="items-list"></div>
         </div>
 
+        <button onclick="abrirModalManual()" class="btn btn-manual">⌨️ DIGITAR / CORRIGIR MANUAL</button>
         <button onclick="abrirModalLista()" class="btn btn-list">📋 VER LISTA COMPLETA</button>
         <button onclick="abrirModalFinalizar()" class="btn btn-finish">✅ FINALIZAR INVENTÁRIO</button>
     </div>
@@ -184,10 +221,36 @@
         </div>
     </div>
 
+    <!-- Modal: Entrada e Correção Manual -->
+    <div class="modal-overlay" id="modal-manual">
+        <div class="modal-body">
+            <h3>Lançamento / Correção Manual</h3>
+            <div>
+                <label>Código YG (ou Sequência):</label>
+                <input type="text" id="inputCodigoManual" placeholder="Digite o código YG..." oninput="buscarItemManual()">
+            </div>
+
+            <div id="resultado-busca-manual" class="item-info-card" style="display: none;"></div>
+
+            <div id="area-qtd-manual" style="display: none;">
+                <label>Nova Quantidade Contada:</label>
+                <div class="qtd-control-row">
+                    <button type="button" class="btn-step" onclick="alterarQtdManual(-1)">-</button>
+                    <input type="number" id="inputQtdManual" min="0" inputmode="numeric">
+                    <button type="button" class="btn-step" onclick="alterarQtdManual(1)">+</button>
+                </div>
+            </div>
+
+            <button id="btnSalvarManual" onclick="salvarAlteracaoManual()" class="btn btn-confirm" style="display: none;">SALVAR QUANTIDADE</button>
+            <button onclick="fecharModalManual()" class="btn btn-cancel">FECHAR</button>
+        </div>
+    </div>
+
     <!-- Modal: Lista Completa de Materiais -->
     <div class="modal-overlay" id="modal-lista-completa">
         <div class="modal-body">
             <h3>Lista de Materiais</h3>
+            <p class="helper-hint">Toque em um item para editar a quantidade</p>
             <input type="text" id="inputBuscaLista" placeholder="🔍 Pesquisar código ou descrição..." oninput="filtrarListaCompleta()">
             <div id="container-lista-completa" class="full-list-container"></div>
             <button onclick="fecharModalLista()" class="btn btn-cancel">FECHAR</button>
@@ -217,7 +280,9 @@
         let ultimosBipados = JSON.parse(localStorage.getItem('ultimosBipados')) || [];
         
         let itemPendente = null;
+        let itemManualSelecionado = null;
         let html5QrCode = null;
+        let cameraPausada = false;
 
         document.getElementById('sector-title').innerText = `SETOR ${setor}`;
 
@@ -225,6 +290,24 @@
             if (item.toios !== undefined) return item.toios;
             if (item.TOIOS !== undefined) return item.TOIOS;
             return 0;
+        }
+
+        function pausarCameraSegura() {
+            if (html5QrCode && !cameraPausada) {
+                try {
+                    html5QrCode.pause();
+                    cameraPausada = true;
+                } catch (e) {}
+            }
+        }
+
+        function retomarCameraSegura() {
+            if (html5QrCode && cameraPausada) {
+                try {
+                    html5QrCode.resume();
+                    cameraPausada = false;
+                } catch (e) {}
+            }
         }
 
         function atualizarTabelaUI() {
@@ -263,7 +346,7 @@
                 () => {}
             ).catch(err => {
                 console.error("Erro ao abrir a câmera traseira:", err);
-                alert("Erro ao acessar a câmera traseira. Verifique as permissões do navegador.");
+                alert("Erro ao acessar a câmera traseira. Você ainda pode usar o lançamento manual.");
             });
         }
 
@@ -273,7 +356,7 @@
             const resultDiv = document.getElementById('result');
 
             if (item) {
-                html5QrCode.pause();
+                pausarCameraSegura();
                 itemPendente = item;
 
                 const toios = getToiosValue(item);
@@ -293,14 +376,18 @@
             }
         }
 
+        function registrarNosUltimosBipados(yg) {
+            ultimosBipados = ultimosBipados.filter(cod => cod !== yg);
+            ultimosBipados.unshift(yg);
+            if (ultimosBipados.length > 3) {
+                ultimosBipados = ultimosBipados.slice(0, 3);
+            }
+        }
+
         function confirmarSomaItem() {
             if (itemPendente) {
                 itemPendente.qtd += 1;
-                
-                ultimosBipados.unshift(itemPendente.yg);
-                if (ultimosBipados.length > 3) {
-                    ultimosBipados = ultimosBipados.slice(0, 3);
-                }
+                registrarNosUltimosBipados(itemPendente.yg);
 
                 localStorage.setItem('dadosInventario', JSON.stringify(dadosInventario));
                 localStorage.setItem('ultimosBipados', JSON.stringify(ultimosBipados));
@@ -328,9 +415,119 @@
         function fecharModalConfirmacao() {
             itemPendente = null;
             document.getElementById('modal-confirmar-bip').style.display = 'none';
-            html5QrCode.resume();
+            retomarCameraSegura();
         }
 
+        /* --- Lógica de Entrada / Correção Manual --- */
+        function abrirModalManual(codigoPreenchido = '') {
+            pausarCameraSegura();
+            fecharModalLista();
+
+            const inputCod = document.getElementById('inputCodigoManual');
+            inputCod.value = codigoPreenchido;
+            document.getElementById('modal-manual').style.display = 'flex';
+
+            if (codigoPreenchido) {
+                buscarItemManual();
+            } else {
+                itemManualSelecionado = null;
+                document.getElementById('resultado-busca-manual').style.display = 'none';
+                document.getElementById('area-qtd-manual').style.display = 'none';
+                document.getElementById('btnSalvarManual').style.display = 'none';
+                setTimeout(() => inputCod.focus(), 100);
+            }
+        }
+
+        function fecharModalManual() {
+            itemManualSelecionado = null;
+            document.getElementById('modal-manual').style.display = 'none';
+            retomarCameraSegura();
+        }
+
+        function buscarItemManual() {
+            const termo = document.getElementById('inputCodigoManual').value.trim().toLowerCase();
+            const cardInfo = document.getElementById('resultado-busca-manual');
+            const areaQtd = document.getElementById('area-qtd-manual');
+            const btnSalvar = document.getElementById('btnSalvarManual');
+            const inputQtd = document.getElementById('inputQtdManual');
+
+            if (!termo) {
+                itemManualSelecionado = null;
+                cardInfo.style.display = 'none';
+                areaQtd.style.display = 'none';
+                btnSalvar.style.display = 'none';
+                return;
+            }
+
+            // Busca exata por YG ou SEQ primeiro; se não achar, busca parcial por YG
+            let encontrado = dadosInventario.find(i => 
+                i.yg.trim().toLowerCase() === termo || 
+                i.seq.toString().trim().toLowerCase() === termo
+            );
+
+            if (!encontrado) {
+                encontrado = dadosInventario.find(i => i.yg.trim().toLowerCase().includes(termo));
+            }
+
+            if (encontrado) {
+                itemManualSelecionado = encontrado;
+                const toios = getToiosValue(encontrado);
+
+                cardInfo.style.display = 'block';
+                cardInfo.innerHTML = `
+                    <p><strong>Seq ${encontrado.seq}</strong> — Cód: <strong>${encontrado.yg}</strong></p>
+                    <p>${encontrado.desc}</p>
+                    <p style="margin-top:4px; color:#1f385c;"><strong>Atual:</strong> ${encontrado.qtd} | <strong>TOIOS:</strong> ${toios}</p>
+                `;
+
+                // Se estiver zerado, já sugere 1 para agilizar bipagem manual; se já tiver contagem, mostra o valor atual para correção
+                inputQtd.value = encontrado.qtd === 0 ? 1 : encontrado.qtd;
+                areaQtd.style.display = 'block';
+                btnSalvar.style.display = 'block';
+            } else {
+                itemManualSelecionado = null;
+                cardInfo.style.display = 'block';
+                cardInfo.innerHTML = `<p style="color:#dc2626;"><strong>Nenhum material encontrado com "${termo}".</strong></p>`;
+                areaQtd.style.display = 'none';
+                btnSalvar.style.display = 'none';
+            }
+        }
+
+        function alterarQtdManual(delta) {
+            const inputQtd = document.getElementById('inputQtdManual');
+            const valorAtual = parseInt(inputQtd.value, 10) || 0;
+            const novoValor = Math.max(0, valorAtual + delta);
+            inputQtd.value = novoValor;
+        }
+
+        function salvarAlteracaoManual() {
+            if (!itemManualSelecionado) return;
+
+            const novaQtd = Math.max(0, parseInt(document.getElementById('inputQtdManual').value, 10) || 0);
+            itemManualSelecionado.qtd = novaQtd;
+
+            if (novaQtd > 0) {
+                registrarNosUltimosBipados(itemManualSelecionado.yg);
+            } else {
+                ultimosBipados = ultimosBipados.filter(cod => cod !== itemManualSelecionado.yg);
+            }
+
+            localStorage.setItem('dadosInventario', JSON.stringify(dadosInventario));
+            localStorage.setItem('ultimosBipados', JSON.stringify(ultimosBipados));
+
+            atualizarTabelaUI();
+
+            const toios = getToiosValue(itemManualSelecionado);
+            document.getElementById('result').innerHTML = `
+                <p style="color: #d97706;"><strong>✎ Ajuste Manual Salvo!</strong></p>
+                <p><strong>Item:</strong> ${itemManualSelecionado.desc}</p>
+                <p><strong>Progresso:</strong> ${itemManualSelecionado.qtd} / ${toios}</p>
+            `;
+
+            fecharModalManual();
+        }
+
+        /* --- Lista Completa --- */
         function abrirModalLista() {
             renderizarListaCompleta(dadosInventario);
             document.getElementById('modal-lista-completa').style.display = 'flex';
@@ -353,8 +550,9 @@
             lista.forEach(item => {
                 const classeCor = item.qtd > 0 ? 'list-card-bipado' : 'list-card-zerado';
                 const toios = getToiosValue(item);
+                const ygEscapado = item.yg.replace(/'/g, "\\'");
                 container.innerHTML += `
-                    <div class="list-card ${classeCor}">
+                    <div class="list-card ${classeCor}" onclick="abrirModalManual('${ygEscapado}')">
                         <div>
                             <div>${item.seq}. ${item.desc}</div>
                             <small style="opacity: 0.8">Cód: ${item.yg}</small>
@@ -446,84 +644,4 @@
             const cellStyleCenter = (isZebra) => ({
                 alignment: { horizontal: 'center', vertical: 'center' },
                 border: thinBorder,
-                fill: { fgColor: { rgb: isZebra ? 'F7FAFC' : 'FFFFFF' } }
-            });
-        
-            const cellStyleLeft = (isZebra) => ({
-                alignment: { horizontal: 'left', vertical: 'center' },
-                border: thinBorder,
-                fill: { fgColor: { rgb: isZebra ? 'F7FAFC' : 'FFFFFF' } }
-            });
-        
-            const styleStatusGreen = {
-                alignment: { horizontal: 'center', vertical: 'center' },
-                border: thinBorder,
-                font: { bold: true, color: { rgb: '15803D' } },
-                fill: { fgColor: { rgb: 'DCFCE7' } }
-            };
-        
-            const styleStatusRed = {
-                alignment: { horizontal: 'center', vertical: 'center' },
-                border: thinBorder,
-                font: { bold: true, color: { rgb: 'B91C1C' } },
-                fill: { fgColor: { rgb: 'FEE2E2' } }
-            };
-        
-            ws['A1'].s = headerTitleStyle;
-        
-            for (let r = 2; r <= 5; r++) {
-                if (ws[`A${r}`]) ws[`A${r}`].s = metaLabelStyle;
-            }
-        
-            const columns = ['A', 'B', 'C', 'D', 'E', 'F'];
-            columns.forEach(col => {
-                if (ws[`${col}7`]) ws[`${col}7`].s = tableHeaderStyle;
-            });
-        
-            const startRow = 8;
-            dadosInventario.forEach((item, idx) => {
-                const rowNum = startRow + idx;
-                const isZebra = idx % 2 === 1;
-        
-                if (ws[`A${rowNum}`]) ws[`A${rowNum}`].s = cellStyleCenter(isZebra);
-                if (ws[`B${rowNum}`]) ws[`B${rowNum}`].s = cellStyleCenter(isZebra);
-                if (ws[`C${rowNum}`]) ws[`C${rowNum}`].s = cellStyleCenter(isZebra);
-                if (ws[`D${rowNum}`]) ws[`D${rowNum}`].s = cellStyleLeft(isZebra);
-        
-                const toiosVal = Number(getToiosValue(item)) || 0;
-                const qtdVal = Number(item.qtd) || 0;
-        
-                const isIgual = toiosVal === qtdVal;
-                const statusStyle = isIgual ? styleStatusGreen : styleStatusRed;
-        
-                if (ws[`E${rowNum}`]) ws[`E${rowNum}`].s = statusStyle;
-                if (ws[`F${rowNum}`]) ws[`F${rowNum}`].s = statusStyle;
-            });
-        
-            ws['!cols'] = [
-                { wch: 8 },
-                { wch: 16 },
-                { wch: 18 },
-                { wch: 38 },
-                { wch: 18 },
-                { wch: 20 }
-            ];
-        
-            XLSX.utils.book_append_sheet(wb, ws, "Inventário");
-        
-            const dataFormatada = new Date().toISOString().split('T')[0];
-            const nomeArquivo = `inventario_${setor}_${dataFormatada}.xlsx`;
-            XLSX.writeFile(wb, nomeArquivo);
-        
-            localStorage.removeItem('dadosInventario');
-            localStorage.removeItem('ultimosBipados');
-            document.getElementById('modal-finalizar').style.display = 'none';
-            alert('Inventário Excel gerado e formatado com sucesso!');
-            window.location.href = 'index.html';
-        }
-
-        atualizarTabelaUI();
-        iniciarCameraTraseira();
-    </script>
-</body>
-</html>
+                fill: { fgColor: { rgb: isZebra ? 'F7FAFC' : '
