@@ -149,16 +149,16 @@
         <span class="section-title">Selecione o Setor</span>
 
         <nav class="nav-list">
-            <button onclick="selecionarSetor('MONTAGEM')" class="btn-link btn-montagem">
+            <button type="button" onclick="selecionarSetor('MONTAGEM')" class="btn-link btn-montagem">
                 <span>MONTAGEM</span>
             </button>
-            <button onclick="selecionarSetor('PINTURA')" class="btn-link btn-pintura">
+            <button type="button" onclick="selecionarSetor('PINTURA')" class="btn-link btn-pintura">
                 <span>PINTURA</span>
             </button>
-            <button onclick="selecionarSetor('FUNILARIA')" class="btn-link btn-funilaria">
+            <button type="button" onclick="selecionarSetor('FUNILARIA')" class="btn-link btn-funilaria">
                 <span>FUNILARIA</span>
             </button>
-            <button onclick="selecionarSetor('PRENSAS')" class="btn-link btn-prensas">
+            <button type="button" onclick="selecionarSetor('PRENSAS')" class="btn-link btn-prensas">
                 <span>PRENSAS</span>
             </button>
         </nav>
@@ -173,7 +173,6 @@
     <script>
         const CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQ3hGZgUNrh2XcQKwd_gSqXsDB4b9NsbN_MAOhTcU-Oz03v2vYxbekwjdTLEhONn4eYpOFzp-ypymCD/pub?output=csv';
 
-        // Faz o parse de uma linha CSV respeitando campos entre aspas
         function parseLinhaCSV(linha, separador) {
             const resultado = [];
             let atual = '';
@@ -200,11 +199,32 @@
         }
 
         function normalizarTexto(txt) {
-            return (txt || '')
+            return String(txt || '')
                 .normalize('NFD')
                 .replace(/[\u0300-\u036f]/g, '')
                 .toUpperCase()
                 .trim();
+        }
+
+        async function baixarCSV() {
+            // Tentativa 1: Direto no link publicado
+            try {
+                const resp = await fetch(`${CSV_URL}&t=${Date.now()}`, { cache: 'no-store' });
+                if (resp.ok) {
+                    const txt = await resp.text();
+                    if (txt && !txt.trim().startsWith('<!DOCTYPE')) return txt;
+                }
+            } catch (e) {
+                console.warn('Tentativa direta falhou, tentando via proxy CORS...', e);
+            }
+
+            // Tentativa 2: Fallback via proxy público caso o navegador bloqueie redirecionamento do Google
+            const proxyUrl = `https://api.allorigins.win/raw?url=${encodeURIComponent(CSV_URL + '&t=' + Date.now())}`;
+            const respProxy = await fetch(proxyUrl);
+            if (!respProxy.ok) {
+                throw new Error(`Falha ao acessar a planilha (HTTP ${respProxy.status})`);
+            }
+            return await respProxy.text();
         }
 
         async function selecionarSetor(nomeSetor) {
@@ -215,36 +235,27 @@
             statusDiv.innerText = `⏳ Carregando dados de ${nomeSetor}...`;
 
             try {
-                // Evita cache antigo do navegador adicionando timestamp na URL
-                const urlSemCache = `${CSV_URL}&t=${Date.now()}`;
-                const resposta = await fetch(urlSemCache);
-
-                if (!resposta.ok) {
-                    throw new Error(`Erro HTTP: ${resposta.status}`);
-                }
-
-                const textoCsv = await resposta.text();
+                const textoCsv = await baixarCSV();
                 const linhas = textoCsv
                     .split(/\r?\n/)
                     .map(l => l.trim())
                     .filter(l => l.length > 0);
 
                 if (linhas.length < 2) {
-                    throw new Error('A planilha está vazia ou sem dados.');
+                    throw new Error('A planilha retornou vazia.');
                 }
 
-                // Detecta automaticamente se o Google Sheets exportou com ',' ou ';'
                 const separador = linhas[0].includes(';') && !linhas[0].includes(',') ? ';' : ',';
                 const cabecalhos = parseLinhaCSV(linhas[0], separador).map(h => normalizarTexto(h));
 
-                const idxSetor = cabecalhos.findIndex(c => c === 'SETOR');
-                const idxSeq = cabecalhos.findIndex(c => c.startsWith('SEQ'));
+                const idxSetor = cabecalhos.findIndex(c => c.includes('SETOR'));
+                const idxSeq = cabecalhos.findIndex(c => c.includes('SEQ'));
                 const idxYg = cabecalhos.findIndex(c => c === 'YG' || c.includes('CODIGO'));
-                const idxDesc = cabecalhos.findIndex(c => c.startsWith('DESC'));
-                const idxToios = cabecalhos.findIndex(c => c === 'TOIOS');
+                const idxDesc = cabecalhos.findIndex(c => c.includes('DESC'));
+                const idxToios = cabecalhos.findIndex(c => c.includes('TOIOS'));
 
                 if (idxSetor === -1 || idxYg === -1) {
-                    throw new Error('Colunas obrigatórias (setor, YG) não encontradas no cabeçalho da planilha.');
+                    throw new Error(`Cabeçalho inválido encontrado: [${cabecalhos.join(' | ')}]`);
                 }
 
                 const setorAlvo = normalizarTexto(nomeSetor);
@@ -255,22 +266,22 @@
                     const setorLinha = normalizarTexto(colunas[idxSetor]);
 
                     if (setorLinha === setorAlvo) {
-                        const ygLimpo = (colunas[idxYg] || '').trim();
+                        const ygLimpo = String(colunas[idxYg] || '').trim();
                         if (!ygLimpo) continue;
 
                         listaDoSetor.push({
                             setor: nomeSetor,
-                            seq: idxSeq !== -1 ? (colunas[idxSeq] || '') : i,
+                            seq: idxSeq !== -1 ? String(colunas[idxSeq] || i).trim() : String(i),
                             yg: ygLimpo,
-                            desc: idxDesc !== -1 ? (colunas[idxDesc] || 'Sem descrição') : '',
-                            toios: idxToios !== -1 ? (Number(colunas[idxToios]) || 0) : 0,
+                            desc: idxDesc !== -1 ? String(colunas[idxDesc] || 'Sem descrição').trim() : 'Sem descrição',
+                            toios: idxToios !== -1 ? (Number(String(colunas[idxToios]).replace(',', '.')) || 0) : 0,
                             qtd: 0
                         });
                     }
                 }
 
                 if (listaDoSetor.length === 0) {
-                    alert(`Nenhum item encontrado na planilha para o setor ${nomeSetor}.`);
+                    alert(`Nenhum item encontrado para o setor "${nomeSetor}". Verifique se o nome na coluna 'setor' da planilha está igual.`);
                     botoes.forEach(btn => btn.disabled = false);
                     statusDiv.innerText = '';
                     return;
@@ -283,8 +294,8 @@
                 window.location.href = 'leitor.html';
 
             } catch (erro) {
-                console.error('Falha ao carregar planilha:', erro);
-                alert(`Não foi possível carregar os dados da planilha.\nDetalhe: ${erro.message}`);
+                console.error('Erro detalhado:', erro);
+                alert(`Erro ao carregar planilha:\n${erro.message}`);
                 botoes.forEach(btn => btn.disabled = false);
                 statusDiv.innerText = '';
             }
