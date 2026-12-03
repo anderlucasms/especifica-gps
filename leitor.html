@@ -33,6 +33,36 @@
         }
         .header-box h2 { font-size: 1.35rem; font-weight: 800; letter-spacing: 0.5px; }
 
+        /* Barra de Progresso no Topo */
+        .progress-wrapper {
+            margin-top: 10px;
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+        .progress-text {
+            font-size: 0.92rem;
+            font-weight: 700;
+            color: #93c5fd;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .progress-track {
+            width: 100%;
+            height: 8px;
+            background-color: rgba(255, 255, 255, 0.2);
+            border-radius: 999px;
+            overflow: hidden;
+        }
+        .progress-fill {
+            height: 100%;
+            width: 0%;
+            background: linear-gradient(90deg, #22c55e 0%, #4ade80 100%);
+            border-radius: 999px;
+            transition: width 0.3s ease;
+        }
+
         #reader {
             width: 100%;
             border-radius: 14px;
@@ -193,6 +223,15 @@
     <div class="container">
         <header class="header-box">
             <h2 id="sector-title">SETOR</h2>
+            <div class="progress-wrapper">
+                <div class="progress-text">
+                    <span id="progress-count">0 de 0 itens conferidos</span>
+                    <span id="progress-percent">0%</span>
+                </div>
+                <div class="progress-track">
+                    <div class="progress-fill" id="progress-bar"></div>
+                </div>
+            </div>
         </header>
 
         <div id="reader"></div>
@@ -284,7 +323,7 @@
         let html5QrCode = null;
         let cameraPausada = false;
 
-        document.getElementById('sector-title').innerText = `SETOR ${setor}`;
+        document.getElementById('sector-title').innerText = `SETOR \${setor}`;
 
         function getToiosValue(item) {
             if (item.toios !== undefined) return item.toios;
@@ -292,356 +331,10 @@
             return 0;
         }
 
-        function pausarCameraSegura() {
-            if (html5QrCode && !cameraPausada) {
-                try {
-                    html5QrCode.pause();
-                    cameraPausada = true;
-                } catch (e) {}
-            }
-        }
+        function atualizarProgressoGeral() {
+            const totalItens = dadosInventario.length;
+            const itensConferidos = dadosInventario.filter(item => Number(item.qtd) > 0).length;
+            const percentual = totalItens > 0 ? Math.round((itensConferidos / totalItens) * 100) : 0;
 
-        function retomarCameraSegura() {
-            if (html5QrCode && cameraPausada) {
-                try {
-                    html5QrCode.resume();
-                    cameraPausada = false;
-                } catch (e) {}
-            }
-        }
-
-        function atualizarTabelaUI() {
-            const listContainer = document.getElementById('items-list');
-            listContainer.innerHTML = '';
-
-            if (ultimosBipados.length === 0) {
-                listContainer.innerHTML = '<p class="empty-info">Nenhuma peça bipada até o momento.</p>';
-                return;
-            }
-
-            const ultimos3 = ultimosBipados.slice(0, 3);
-
-            ultimos3.forEach(yg => {
-                const item = dadosInventario.find(i => i.yg === yg);
-                if (item) {
-                    const toios = getToiosValue(item);
-                    listContainer.innerHTML += `
-                        <div class="item-row">
-                            <span><strong>Seq ${item.seq}</strong> - ${item.desc}<br><small style="color:#475569">Cód: ${item.yg}</small></span>
-                            <span style="font-size: 1.15rem; font-weight:800;">Qtd: ${item.qtd} / ${toios}</span>
-                        </div>
-                    `;
-                }
-            });
-        }
-
-        function iniciarCameraTraseira() {
-            html5QrCode = new Html5Qrcode("reader");
-            const config = { fps: 10, qrbox: { width: 280, height: 160 } };
-
-            html5QrCode.start(
-                { facingMode: "environment" },
-                config,
-                onScanSuccess,
-                () => {}
-            ).catch(err => {
-                console.error("Erro ao abrir a câmera traseira:", err);
-                alert("Erro ao acessar a câmera traseira. Você ainda pode usar o lançamento manual.");
-            });
-        }
-
-        function onScanSuccess(decodedText) {
-            const codigoLido = decodedText.trim();
-            const item = dadosInventario.find(i => i.yg.trim() === codigoLido);
-            const resultDiv = document.getElementById('result');
-
-            if (item) {
-                pausarCameraSegura();
-                itemPendente = item;
-
-                const toios = getToiosValue(item);
-
-                document.getElementById('dados-item-bipado').innerHTML = `
-                    <p><strong>Sequência (SEQ):</strong> ${item.seq}</p>
-                    <p><strong>Código (YG):</strong> ${item.yg}</p>
-                    <p><strong>Descrição:</strong> ${item.desc}</p>
-                    <p><strong>Quantidade Atual / TOIOS:</strong> ${item.qtd} / ${toios}</p>
-                `;
-                document.getElementById('modal-confirmar-bip').style.display = 'flex';
-            } else {
-                resultDiv.innerHTML = `
-                    <p style="color: #dc2626;"><strong>✖ Código Não Encontrado!</strong></p>
-                    <p><strong>Código Lido:</strong> ${codigoLido}</p>
-                `;
-            }
-        }
-
-        function registrarNosUltimosBipados(yg) {
-            ultimosBipados = ultimosBipados.filter(cod => cod !== yg);
-            ultimosBipados.unshift(yg);
-            if (ultimosBipados.length > 3) {
-                ultimosBipados = ultimosBipados.slice(0, 3);
-            }
-        }
-
-        function confirmarSomaItem() {
-            if (itemPendente) {
-                itemPendente.qtd += 1;
-                registrarNosUltimosBipados(itemPendente.yg);
-
-                localStorage.setItem('dadosInventario', JSON.stringify(dadosInventario));
-                localStorage.setItem('ultimosBipados', JSON.stringify(ultimosBipados));
-
-                atualizarTabelaUI();
-
-                const toios = getToiosValue(itemPendente);
-
-                document.getElementById('result').innerHTML = `
-                    <p style="color: #16a34a;"><strong>✔ Contagem Atualizada!</strong></p>
-                    <p><strong>Item:</strong> ${itemPendente.desc}</p>
-                    <p><strong>Progresso:</strong> ${itemPendente.qtd} / ${toios}</p>
-                `;
-            }
-            fecharModalConfirmacao();
-        }
-
-        function cancelarBip() {
-            document.getElementById('result').innerHTML = `
-                <p style="color: #64748b;"><strong>Leitura cancelada pelo usuário.</strong></p>
-            `;
-            fecharModalConfirmacao();
-        }
-
-        function fecharModalConfirmacao() {
-            itemPendente = null;
-            document.getElementById('modal-confirmar-bip').style.display = 'none';
-            retomarCameraSegura();
-        }
-
-        /* --- Lógica de Entrada / Correção Manual --- */
-        function abrirModalManual(codigoPreenchido = '') {
-            pausarCameraSegura();
-            fecharModalLista();
-
-            const inputCod = document.getElementById('inputCodigoManual');
-            inputCod.value = codigoPreenchido;
-            document.getElementById('modal-manual').style.display = 'flex';
-
-            if (codigoPreenchido) {
-                buscarItemManual();
-            } else {
-                itemManualSelecionado = null;
-                document.getElementById('resultado-busca-manual').style.display = 'none';
-                document.getElementById('area-qtd-manual').style.display = 'none';
-                document.getElementById('btnSalvarManual').style.display = 'none';
-                setTimeout(() => inputCod.focus(), 100);
-            }
-        }
-
-        function fecharModalManual() {
-            itemManualSelecionado = null;
-            document.getElementById('modal-manual').style.display = 'none';
-            retomarCameraSegura();
-        }
-
-        function buscarItemManual() {
-            const termo = document.getElementById('inputCodigoManual').value.trim().toLowerCase();
-            const cardInfo = document.getElementById('resultado-busca-manual');
-            const areaQtd = document.getElementById('area-qtd-manual');
-            const btnSalvar = document.getElementById('btnSalvarManual');
-            const inputQtd = document.getElementById('inputQtdManual');
-
-            if (!termo) {
-                itemManualSelecionado = null;
-                cardInfo.style.display = 'none';
-                areaQtd.style.display = 'none';
-                btnSalvar.style.display = 'none';
-                return;
-            }
-
-            // Busca exata por YG ou SEQ primeiro; se não achar, busca parcial por YG
-            let encontrado = dadosInventario.find(i => 
-                i.yg.trim().toLowerCase() === termo || 
-                i.seq.toString().trim().toLowerCase() === termo
-            );
-
-            if (!encontrado) {
-                encontrado = dadosInventario.find(i => i.yg.trim().toLowerCase().includes(termo));
-            }
-
-            if (encontrado) {
-                itemManualSelecionado = encontrado;
-                const toios = getToiosValue(encontrado);
-
-                cardInfo.style.display = 'block';
-                cardInfo.innerHTML = `
-                    <p><strong>Seq ${encontrado.seq}</strong> — Cód: <strong>${encontrado.yg}</strong></p>
-                    <p>${encontrado.desc}</p>
-                    <p style="margin-top:4px; color:#1f385c;"><strong>Atual:</strong> ${encontrado.qtd} | <strong>TOIOS:</strong> ${toios}</p>
-                `;
-
-                // Se estiver zerado, já sugere 1 para agilizar bipagem manual; se já tiver contagem, mostra o valor atual para correção
-                inputQtd.value = encontrado.qtd === 0 ? 1 : encontrado.qtd;
-                areaQtd.style.display = 'block';
-                btnSalvar.style.display = 'block';
-            } else {
-                itemManualSelecionado = null;
-                cardInfo.style.display = 'block';
-                cardInfo.innerHTML = `<p style="color:#dc2626;"><strong>Nenhum material encontrado com "${termo}".</strong></p>`;
-                areaQtd.style.display = 'none';
-                btnSalvar.style.display = 'none';
-            }
-        }
-
-        function alterarQtdManual(delta) {
-            const inputQtd = document.getElementById('inputQtdManual');
-            const valorAtual = parseInt(inputQtd.value, 10) || 0;
-            const novoValor = Math.max(0, valorAtual + delta);
-            inputQtd.value = novoValor;
-        }
-
-        function salvarAlteracaoManual() {
-            if (!itemManualSelecionado) return;
-
-            const novaQtd = Math.max(0, parseInt(document.getElementById('inputQtdManual').value, 10) || 0);
-            itemManualSelecionado.qtd = novaQtd;
-
-            if (novaQtd > 0) {
-                registrarNosUltimosBipados(itemManualSelecionado.yg);
-            } else {
-                ultimosBipados = ultimosBipados.filter(cod => cod !== itemManualSelecionado.yg);
-            }
-
-            localStorage.setItem('dadosInventario', JSON.stringify(dadosInventario));
-            localStorage.setItem('ultimosBipados', JSON.stringify(ultimosBipados));
-
-            atualizarTabelaUI();
-
-            const toios = getToiosValue(itemManualSelecionado);
-            document.getElementById('result').innerHTML = `
-                <p style="color: #d97706;"><strong>✎ Ajuste Manual Salvo!</strong></p>
-                <p><strong>Item:</strong> ${itemManualSelecionado.desc}</p>
-                <p><strong>Progresso:</strong> ${itemManualSelecionado.qtd} / ${toios}</p>
-            `;
-
-            fecharModalManual();
-        }
-
-        /* --- Lista Completa --- */
-        function abrirModalLista() {
-            renderizarListaCompleta(dadosInventario);
-            document.getElementById('modal-lista-completa').style.display = 'flex';
-        }
-
-        function fecharModalLista() {
-            document.getElementById('modal-lista-completa').style.display = 'none';
-            document.getElementById('inputBuscaLista').value = '';
-        }
-
-        function renderizarListaCompleta(lista) {
-            const container = document.getElementById('container-lista-completa');
-            container.innerHTML = '';
-
-            if (lista.length === 0) {
-                container.innerHTML = '<p class="empty-info">Nenhum item encontrado.</p>';
-                return;
-            }
-
-            lista.forEach(item => {
-                const classeCor = item.qtd > 0 ? 'list-card-bipado' : 'list-card-zerado';
-                const toios = getToiosValue(item);
-                const ygEscapado = item.yg.replace(/'/g, "\\'");
-                container.innerHTML += `
-                    <div class="list-card ${classeCor}" onclick="abrirModalManual('${ygEscapado}')">
-                        <div>
-                            <div>${item.seq}. ${item.desc}</div>
-                            <small style="opacity: 0.8">Cód: ${item.yg}</small>
-                        </div>
-                        <div style="font-size:1.15rem;">Qtd: ${item.qtd} / ${toios}</div>
-                    </div>
-                `;
-            });
-        }
-
-        function filtrarListaCompleta() {
-            const termo = document.getElementById('inputBuscaLista').value.toLowerCase();
-            const filtrados = dadosInventario.filter(item => 
-                item.desc.toLowerCase().includes(termo) || 
-                item.yg.toLowerCase().includes(termo) ||
-                item.seq.toString().includes(termo)
-            );
-            renderizarListaCompleta(filtrados);
-        }
-
-        function abrirModalFinalizar() {
-            document.getElementById('modal-finalizar').style.display = 'flex';
-        }
-
-        function fecharModalFinalizar() {
-            document.getElementById('modal-finalizar').style.display = 'none';
-        }
-
-        function salvarEGerarExcel() {
-            const colabGps = document.getElementById('colabGps').value.trim();
-            const colabManut = document.getElementById('colabManutencao').value.trim();
-        
-            if (!colabGps || !colabManut) {
-                alert('Por favor, preencha o nome dos dois colaboradores.');
-                return;
-            }
-        
-            const hoje = new Date().toLocaleDateString('pt-BR');
-        
-            const wb = XLSX.utils.book_new();
-            const wsData = [
-                ["INVENTÁRIO - ESPECÍFICA GPS", ""],
-                ["SETOR:", setor],
-                ["DATA DE REALIZAÇÃO:", hoje],
-                ["RESPONSÁVEL GPS:", colabGps],
-                ["RESPONSÁVEL MANUTENÇÃO:", colabManut],
-                [],
-                ["SEQ", "SETOR", "CÓDIGO (YG)", "DESCRIÇÃO", "TOIOS", "QTD BIPADA"]
-            ];
-        
-            dadosInventario.forEach(item => {
-                const toiosVal = Number(getToiosValue(item)) || 0;
-                const qtdVal = Number(item.qtd) || 0;
-        
-                wsData.push([
-                    item.seq,
-                    item.setor || setor,
-                    item.yg,
-                    item.desc,
-                    toiosVal,
-                    qtdVal
-                ]);
-            });
-        
-            const ws = XLSX.utils.aoa_to_sheet(wsData);
-        
-            const thinBorder = {
-                top: { style: 'thin', color: { rgb: 'D3D3D3' } },
-                bottom: { style: 'thin', color: { rgb: 'D3D3D3' } },
-                left: { style: 'thin', color: { rgb: 'D3D3D3' } },
-                right: { style: 'thin', color: { rgb: 'D3D3D3' } }
-            };
-        
-            const headerTitleStyle = {
-                font: { bold: true, color: { rgb: 'FFFFFF' }, size: 12 },
-                fill: { fgColor: { rgb: '1F385C' } },
-                alignment: { vertical: 'center' }
-            };
-        
-            const metaLabelStyle = { font: { bold: true, color: { rgb: '1F385C' } } };
-        
-            const tableHeaderStyle = {
-                font: { bold: true, color: { rgb: 'FFFFFF' }, size: 10 },
-                fill: { fgColor: { rgb: '2D3748' } },
-                alignment: { horizontal: 'center', vertical: 'center' },
-                border: thinBorder
-            };
-        
-            const cellStyleCenter = (isZebra) => ({
-                alignment: { horizontal: 'center', vertical: 'center' },
-                border: thinBorder,
-                fill: { fgColor: { rgb: isZebra ? 'F7FAFC' : '
+            document.getElementById('progress-count').innerText = `${itensConferidos} de${totalItens} itens conferidos`;
+            document.getElementById('progress-percent').innerText = `\${percent
