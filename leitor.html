@@ -221,7 +221,6 @@
 
         document.getElementById('sector-title').innerText = `SETOR ${setor}`;
 
-        // Função auxiliar para obter o valor de TOIOS (suporta maiúsculas e minúsculas)
         function getToiosValue(item) {
             if (item.toios !== undefined) return item.toios;
             if (item.TOIOS !== undefined) return item.TOIOS;
@@ -269,7 +268,8 @@
         }
 
         function onScanSuccess(decodedText) {
-            const item = dadosInventario.find(i => i.yg === decodedText);
+            const codigoLido = decodedText.trim();
+            const item = dadosInventario.find(i => i.yg.trim() === codigoLido);
             const resultDiv = document.getElementById('result');
 
             if (item) {
@@ -288,7 +288,7 @@
             } else {
                 resultDiv.innerHTML = `
                     <p style="color: #dc2626;"><strong>✖ Código Não Encontrado!</strong></p>
-                    <p><strong>Código Lido:</strong> ${decodedText}</p>
+                    <p><strong>Código Lido:</strong> ${codigoLido}</p>
                 `;
             }
         }
@@ -411,7 +411,7 @@
         
                 wsData.push([
                     item.seq,
-                    item.setor,
+                    item.setor || setor,
                     item.yg,
                     item.desc,
                     toiosVal,
@@ -455,22 +455,20 @@
                 fill: { fgColor: { rgb: isZebra ? 'F7FAFC' : 'FFFFFF' } }
             });
         
-            // --- Estilos para destaque condicional ---
             const styleStatusGreen = {
                 alignment: { horizontal: 'center', vertical: 'center' },
                 border: thinBorder,
-                font: { bold: true, color: { rgb: '15803D' } }, // Texto verde escuro
-                fill: { fgColor: { rgb: 'DCFCE7' } }            // Fundo verde claro
+                font: { bold: true, color: { rgb: '15803D' } },
+                fill: { fgColor: { rgb: 'DCFCE7' } }
             };
         
             const styleStatusRed = {
                 alignment: { horizontal: 'center', vertical: 'center' },
                 border: thinBorder,
-                font: { bold: true, color: { rgb: 'B91C1C' } }, // Texto vermelho escuro
-                fill: { fgColor: { rgb: 'FEE2E2' } }            // Fundo vermelho claro
+                font: { bold: true, color: { rgb: 'B91C1C' } },
+                fill: { fgColor: { rgb: 'FEE2E2' } }
             };
         
-            // Estiliza cabeçalho e informações
             ws['A1'].s = headerTitleStyle;
         
             for (let r = 2; r <= 5; r++) {
@@ -482,7 +480,6 @@
                 if (ws[`${col}7`]) ws[`${col}7`].s = tableHeaderStyle;
             });
         
-            // Aplicação dos estilos por linha
             const startRow = 8;
             dadosInventario.forEach((item, idx) => {
                 const rowNum = startRow + idx;
@@ -493,7 +490,6 @@
                 if (ws[`C${rowNum}`]) ws[`C${rowNum}`].s = cellStyleCenter(isZebra);
                 if (ws[`D${rowNum}`]) ws[`D${rowNum}`].s = cellStyleLeft(isZebra);
         
-                // Conversão numérica garantida para comparação correta
                 const toiosVal = Number(getToiosValue(item)) || 0;
                 const qtdVal = Number(item.qtd) || 0;
         
