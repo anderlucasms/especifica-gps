@@ -314,6 +314,74 @@
     </div>
 
     <script>
+        /* --- Sistema de Áudio (Web Audio API) e Vibração --- */
+        let audioCtx = null;
+        let ultimoAlertaErro = 0;
+
+        function inicializarAudio() {
+            if (!audioCtx) {
+                const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+                if (AudioContextClass) {
+                    audioCtx = new AudioContextClass();
+                }
+            }
+            if (audioCtx && audioCtx.state === 'suspended') {
+                audioCtx.resume().catch(() => {});
+            }
+        }
+
+        // Desbloqueia o áudio na primeira interação do usuário com a tela
+        document.addEventListener('touchstart', inicializarAudio, { once: true });
+        document.addEventListener('click', inicializarAudio, { once: true });
+
+        function emitirTom(frequencia, duracaoMs, tipo = 'sine', atrasoSegundos = 0) {
+            try {
+                inicializarAudio();
+                if (!audioCtx) return;
+
+                const agora = audioCtx.currentTime + atrasoSegundos;
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+
+                osc.type = tipo;
+                osc.frequency.setValueAtTime(frequencia, agora);
+
+                gain.gain.setValueAtTime(0.25, agora);
+                gain.gain.exponentialRampToValueAtTime(0.001, agora + duracaoMs / 1000);
+
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+
+                osc.start(agora);
+                osc.stop(agora + duracaoMs / 1000);
+            } catch (e) {
+                console.warn('Áudio indisponível neste dispositivo:', e);
+            }
+        }
+
+        function tocarSomSucesso() {
+            // Bip agudo limpo + vibração curta
+            emitirTom(920, 130, 'sine', 0);
+            if (navigator.vibrate) {
+                navigator.vibrate(100);
+            }
+        }
+
+        function tocarSomErro() {
+            // Evita disparo contínuo enquanto a câmera ainda aponta para código inválido
+            const agora = Date.now();
+            if (agora - ultimoAlertaErro < 1500) return;
+            ultimoAlertaErro = agora;
+
+            // Dois bips graves + vibração dupla
+            emitirTom(220, 140, 'square', 0);
+            emitirTom(180, 180, 'square', 0.18);
+            if (navigator.vibrate) {
+                navigator.vibrate([150, 80, 150]);
+            }
+        }
+
+        /* --- Dados e Estado da Aplicação --- */
         let setor = 'GERAL';
         let dadosInventario = [];
         let ultimosBipados = [];
@@ -433,6 +501,7 @@
             const resultDiv = document.getElementById('result');
 
             if (item) {
+                tocarSomSucesso();
                 pausarCameraSegura();
                 itemPendente = item;
 
@@ -446,6 +515,7 @@
                 `;
                 document.getElementById('modal-confirmar-bip').style.display = 'flex';
             } else {
+                tocarSomErro();
                 resultDiv.innerHTML = `
                     <p style="color: #dc2626;"><strong>✖ Código Não Encontrado!</strong></p>
                     <p><strong>Código Lido:</strong> ${codigoLido}</p>
@@ -581,6 +651,7 @@
             itemManualSelecionado.qtd = novaQtd;
 
             if (novaQtd > 0) {
+                tocarSomSucesso();
                 registrarNosUltimosBipados(itemManualSelecionado.yg);
             } else {
                 ultimosBipados = ultimosBipados.filter(cod => cod !== itemManualSelecionado.yg);
@@ -601,7 +672,7 @@
             fecharModalManual();
         }
 
-        /* --- Lista Completa (sem onclick inline vulnerável a aspas) --- */
+        /* --- Lista Completa --- */
         function abrirModalLista() {
             renderizarListaCompleta(dadosInventario);
             document.getElementById('modal-lista-completa').style.display = 'flex';
@@ -665,155 +736,3 @@
         }
 
         function fecharModalFinalizar() {
-            document.getElementById('modal-finalizar').style.display = 'none';
-        }
-
-        function salvarEGerarExcel() {
-            const colabGps = document.getElementById('colabGps').value.trim();
-            const colabManut = document.getElementById('colabManutencao').value.trim();
-        
-            if (!colabGps || !colabManut) {
-                alert('Por favor, preencha o nome dos dois colaboradores.');
-                return;
-            }
-
-            if (typeof XLSX === 'undefined') {
-                alert('Erro: biblioteca de Excel não carregada. Verifique sua conexão com a internet.');
-                return;
-            }
-        
-            const hoje = new Date().toLocaleDateString('pt-BR');
-        
-            const wb = XLSX.utils.book_new();
-            const wsData = [
-                ["INVENTÁRIO - ESPECÍFICA GPS", ""],
-                ["SETOR:", setor],
-                ["DATA DE REALIZAÇÃO:", hoje],
-                ["RESPONSÁVEL GPS:", colabGps],
-                ["RESPONSÁVEL MANUTENÇÃO:", colabManut],
-                [],
-                ["SEQ", "SETOR", "CÓDIGO (YG)", "DESCRIÇÃO", "TOIOS", "QTD BIPADA"]
-            ];
-        
-            dadosInventario.forEach(item => {
-                const toiosVal = Number(getToiosValue(item)) || 0;
-                const qtdVal = Number(item.qtd) || 0;
-        
-                wsData.push([
-                    item.seq,
-                    item.setor || setor,
-                    item.yg,
-                    item.desc,
-                    toiosVal,
-                    qtdVal
-                ]);
-            });
-        
-            const ws = XLSX.utils.aoa_to_sheet(wsData);
-        
-            const thinBorder = {
-                top: { style: 'thin', color: { rgb: 'D3D3D3' } },
-                bottom: { style: 'thin', color: { rgb: 'D3D3D3' } },
-                left: { style: 'thin', color: { rgb: 'D3D3D3' } },
-                right: { style: 'thin', color: { rgb: 'D3D3D3' } }
-            };
-        
-            const headerTitleStyle = {
-                font: { bold: true, color: { rgb: 'FFFFFF' }, size: 12 },
-                fill: { fgColor: { rgb: '1F385C' } },
-                alignment: { vertical: 'center' }
-            };
-        
-            const metaLabelStyle = { font: { bold: true, color: { rgb: '1F385C' } } };
-        
-            const tableHeaderStyle = {
-                font: { bold: true, color: { rgb: 'FFFFFF' }, size: 10 },
-                fill: { fgColor: { rgb: '2D3748' } },
-                alignment: { horizontal: 'center', vertical: 'center' },
-                border: thinBorder
-            };
-        
-            const cellStyleCenter = (isZebra) => ({
-                alignment: { horizontal: 'center', vertical: 'center' },
-                border: thinBorder,
-                fill: { fgColor: { rgb: isZebra ? 'F7FAFC' : 'FFFFFF' } }
-            });
-        
-            const cellStyleLeft = (isZebra) => ({
-                alignment: { horizontal: 'left', vertical: 'center' },
-                border: thinBorder,
-                fill: { fgColor: { rgb: isZebra ? 'F7FAFC' : 'FFFFFF' } }
-            });
-        
-            const styleStatusGreen = {
-                alignment: { horizontal: 'center', vertical: 'center' },
-                border: thinBorder,
-                font: { bold: true, color: { rgb: '15803D' } },
-                fill: { fgColor: { rgb: 'DCFCE7' } }
-            };
-        
-            const styleStatusRed = {
-                alignment: { horizontal: 'center', vertical: 'center' },
-                border: thinBorder,
-                font: { bold: true, color: { rgb: 'B91C1C' } },
-                fill: { fgColor: { rgb: 'FEE2E2' } }
-            };
-        
-            ws['A1'].s = headerTitleStyle;
-        
-            for (let r = 2; r <= 5; r++) {
-                if (ws[`A${r}`]) ws[`A${r}`].s = metaLabelStyle;
-            }
-        
-            const columns = ['A', 'B', 'C', 'D', 'E', 'F'];
-            columns.forEach(col => {
-                if (ws[`${col}7`]) ws[`${col}7`].s = tableHeaderStyle;
-            });
-        
-            const startRow = 8;
-            dadosInventario.forEach((item, idx) => {
-                const rowNum = startRow + idx;
-                const isZebra = idx % 2 === 1;
-        
-                if (ws[`A${rowNum}`]) ws[`A${rowNum}`].s = cellStyleCenter(isZebra);
-                if (ws[`B${rowNum}`]) ws[`B${rowNum}`].s = cellStyleCenter(isZebra);
-                if (ws[`C${rowNum}`]) ws[`C${rowNum}`].s = cellStyleCenter(isZebra);
-                if (ws[`D${rowNum}`]) ws[`D${rowNum}`].s = cellStyleLeft(isZebra);
-        
-                const toiosVal = Number(getToiosValue(item)) || 0;
-                const qtdVal = Number(item.qtd) || 0;
-        
-                const isIgual = toiosVal === qtdVal;
-                const statusStyle = isIgual ? styleStatusGreen : styleStatusRed;
-        
-                if (ws[`E${rowNum}`]) ws[`E${rowNum}`].s = statusStyle;
-                if (ws[`F${rowNum}`]) ws[`F${rowNum}`].s = statusStyle;
-            });
-        
-            ws['!cols'] = [
-                { wch: 8 },
-                { wch: 16 },
-                { wch: 18 },
-                { wch: 38 },
-                { wch: 18 },
-                { wch: 20 }
-            ];
-        
-            XLSX.utils.book_append_sheet(wb, ws, "Inventário");
-        
-            const dataFormatada = new Date().toISOString().split('T')[0];
-            const nomeArquivo = `inventario_${setor}_${dataFormatada}.xlsx`;
-            XLSX.writeFile(wb, nomeArquivo);
-        
-            localStorage.removeItem('dadosInventario');
-            localStorage.removeItem('ultimosBipados');
-            document.getElementById('modal-finalizar').style.display = 'none';
-            alert('Inventário Excel gerado e formatado com sucesso!');
-            window.location.href = 'index.html';
-        }
-
-        atualizarTabelaUI();
-        iniciarCameraTraseira();
-    </script>
-</body>
-</html>
