@@ -64,11 +64,20 @@
 
         #reader {
             width: 100%;
-            min-height: 220px;
+            height: 340px;
+            min-height: 0;
             border-radius: 14px;
             overflow: hidden;
             border: 2px solid #1f385c;
             background-color: #000;
+            position: relative;
+        }
+        
+        /* Ajusta a imagem da câmera ao espaço disponível */
+        #reader video {
+            width: 100% !important;
+            height: 100% !important;
+            object-fit: cover !important;
         }
         
         .result-box {
