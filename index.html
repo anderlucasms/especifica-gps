@@ -41,7 +41,6 @@
             box-shadow: 0 15px 25px rgba(0, 0, 0, 0.1);
         }
 
-        /* Cabeçalho no tamanho original bonito */
         .header-box {
             width: 100%;
             background: linear-gradient(135deg, #1f385c 0%, #0f172a 100%);
@@ -49,7 +48,7 @@
             padding: 20px 16px;
             text-align: center;
             box-shadow: 0 6px 16px rgba(31, 56, 92, 0.3);
-            margin-bottom: 12px; /* Reduzido espaço abaixo do cabeçalho */
+            margin-bottom: 12px;
         }
 
         .header-box h1 {
@@ -75,14 +74,14 @@
             color: var(--text-sub);
             text-transform: uppercase;
             letter-spacing: 0.05em;
-            margin-bottom: 12px; /* Reduzido o espaço para os botões */
+            margin-bottom: 12px;
         }
 
         .nav-list {
             width: 100%;
             display: flex;
             flex-direction: column;
-            gap: 12px; /* Espaçamento entre os botões ajustado */
+            gap: 12px;
         }
 
         .btn-link {
@@ -102,8 +101,13 @@
             transition: all 0.2s ease-in-out;
         }
 
-        .btn-link:active {
+        .btn-link:active:not(:disabled) {
             transform: scale(0.97);
+        }
+
+        .btn-link:disabled {
+            opacity: 0.65;
+            cursor: wait;
         }
 
         .btn-link::after {
@@ -116,12 +120,21 @@
         .btn-funilaria { background: linear-gradient(135deg, #eab308 0%, #ca8a04 100%); }
         .btn-prensas { background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%); }
 
+        .status-msg {
+            font-size: 0.95rem;
+            color: #1f385c;
+            font-weight: 700;
+            margin-top: 14px;
+            text-align: center;
+            min-height: 22px;
+        }
+
         .footer-note {
             font-size: 0.9rem;
             color: var(--text-sub);
             text-align: center;
             font-weight: 600;
-            margin-top: 16px;
+            margin-top: 8px;
         }
     </style>
 </head>
@@ -136,39 +149,145 @@
         <span class="section-title">Selecione o Setor</span>
 
         <nav class="nav-list">
-            <button onclick="selecionarSetor('MONTAGEM', listaMontagem)" class="btn-link btn-montagem">
+            <button onclick="selecionarSetor('MONTAGEM')" class="btn-link btn-montagem">
                 <span>MONTAGEM</span>
             </button>
-            <button onclick="selecionarSetor('PINTURA', listaPintura)" class="btn-link btn-pintura">
+            <button onclick="selecionarSetor('PINTURA')" class="btn-link btn-pintura">
                 <span>PINTURA</span>
             </button>
-            <button onclick="selecionarSetor('FUNILARIA', listaFunilaria)" class="btn-link btn-funilaria">
+            <button onclick="selecionarSetor('FUNILARIA')" class="btn-link btn-funilaria">
                 <span>FUNILARIA</span>
             </button>
-            <button onclick="selecionarSetor('PRENSAS', listaPrensas)" class="btn-link btn-prensas">
+            <button onclick="selecionarSetor('PRENSAS')" class="btn-link btn-prensas">
                 <span>PRENSAS</span>
             </button>
         </nav>
 
+        <div id="status-carregamento" class="status-msg"></div>
+
         <div class="footer-note">
-            Selecione uma opção para iniciar a leitura via câmera.
+            Selecione uma opção para carregar a base e iniciar a câmera.
         </div>
     </div>
 
-    <script src="listas/montagem.js"></script>
-    <script src="listas/pintura.js"></script>
-    <script src="listas/funilaria.js"></script>
-    <script src="listas/prensas.js"></script>
-
     <script>
-        function selecionarSetor(nomeSetor, listaDoSetor) {
-            const listaComQtd = listaDoSetor.map(item => ({ ...item, qtd: 0 }));
+        const CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQ3hGZgUNrh2XcQKwd_gSqXsDB4b9NsbN_MAOhTcU-Oz03v2vYxbekwjdTLEhONn4eYpOFzp-ypymCD/pub?output=csv';
 
-            localStorage.setItem('setorAtivo', nomeSetor);
-            localStorage.setItem('dadosInventario', JSON.stringify(listaComQtd));
-            localStorage.removeItem('ultimosBipados');
+        // Faz o parse de uma linha CSV respeitando campos entre aspas
+        function parseLinhaCSV(linha, separador) {
+            const resultado = [];
+            let atual = '';
+            let dentroAspas = false;
 
-            window.location.href = 'leitor.html';
+            for (let i = 0; i < linha.length; i++) {
+                const char = linha[i];
+                if (char === '"') {
+                    if (dentroAspas && linha[i + 1] === '"') {
+                        atual += '"';
+                        i++;
+                    } else {
+                        dentroAspas = !dentroAspas;
+                    }
+                } else if (char === separador && !dentroAspas) {
+                    resultado.push(atual.trim());
+                    atual = '';
+                } else {
+                    atual += char;
+                }
+            }
+            resultado.push(atual.trim());
+            return resultado;
+        }
+
+        function normalizarTexto(txt) {
+            return (txt || '')
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '')
+                .toUpperCase()
+                .trim();
+        }
+
+        async function selecionarSetor(nomeSetor) {
+            const botoes = document.querySelectorAll('.btn-link');
+            const statusDiv = document.getElementById('status-carregamento');
+
+            botoes.forEach(btn => btn.disabled = true);
+            statusDiv.innerText = `⏳ Carregando dados de ${nomeSetor}...`;
+
+            try {
+                // Evita cache antigo do navegador adicionando timestamp na URL
+                const urlSemCache = `${CSV_URL}&t=${Date.now()}`;
+                const resposta = await fetch(urlSemCache);
+
+                if (!resposta.ok) {
+                    throw new Error(`Erro HTTP: ${resposta.status}`);
+                }
+
+                const textoCsv = await resposta.text();
+                const linhas = textoCsv
+                    .split(/\r?\n/)
+                    .map(l => l.trim())
+                    .filter(l => l.length > 0);
+
+                if (linhas.length < 2) {
+                    throw new Error('A planilha está vazia ou sem dados.');
+                }
+
+                // Detecta automaticamente se o Google Sheets exportou com ',' ou ';'
+                const separador = linhas[0].includes(';') && !linhas[0].includes(',') ? ';' : ',';
+                const cabecalhos = parseLinhaCSV(linhas[0], separador).map(h => normalizarTexto(h));
+
+                const idxSetor = cabecalhos.findIndex(c => c === 'SETOR');
+                const idxSeq = cabecalhos.findIndex(c => c.startsWith('SEQ'));
+                const idxYg = cabecalhos.findIndex(c => c === 'YG' || c.includes('CODIGO'));
+                const idxDesc = cabecalhos.findIndex(c => c.startsWith('DESC'));
+                const idxToios = cabecalhos.findIndex(c => c === 'TOIOS');
+
+                if (idxSetor === -1 || idxYg === -1) {
+                    throw new Error('Colunas obrigatórias (setor, YG) não encontradas no cabeçalho da planilha.');
+                }
+
+                const setorAlvo = normalizarTexto(nomeSetor);
+                const listaDoSetor = [];
+
+                for (let i = 1; i < linhas.length; i++) {
+                    const colunas = parseLinhaCSV(linhas[i], separador);
+                    const setorLinha = normalizarTexto(colunas[idxSetor]);
+
+                    if (setorLinha === setorAlvo) {
+                        const ygLimpo = (colunas[idxYg] || '').trim();
+                        if (!ygLimpo) continue;
+
+                        listaDoSetor.push({
+                            setor: nomeSetor,
+                            seq: idxSeq !== -1 ? (colunas[idxSeq] || '') : i,
+                            yg: ygLimpo,
+                            desc: idxDesc !== -1 ? (colunas[idxDesc] || 'Sem descrição') : '',
+                            toios: idxToios !== -1 ? (Number(colunas[idxToios]) || 0) : 0,
+                            qtd: 0
+                        });
+                    }
+                }
+
+                if (listaDoSetor.length === 0) {
+                    alert(`Nenhum item encontrado na planilha para o setor ${nomeSetor}.`);
+                    botoes.forEach(btn => btn.disabled = false);
+                    statusDiv.innerText = '';
+                    return;
+                }
+
+                localStorage.setItem('setorAtivo', nomeSetor);
+                localStorage.setItem('dadosInventario', JSON.stringify(listaDoSetor));
+                localStorage.removeItem('ultimosBipados');
+
+                window.location.href = 'leitor.html';
+
+            } catch (erro) {
+                console.error('Falha ao carregar planilha:', erro);
+                alert(`Não foi possível carregar os dados da planilha.\nDetalhe: ${erro.message}`);
+                botoes.forEach(btn => btn.disabled = false);
+                statusDiv.innerText = '';
+            }
         }
     </script>
 </body>
